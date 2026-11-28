@@ -39,8 +39,9 @@ In a second terminal at the repository root, start the search API:
 ```
 
 Open the local URL printed by Vite. Search by project interests and optional
-comma-separated skills. Choose relevance + skills or keyword-only matching, and
-expand a result to inspect its ranking signals. The API uses the bundled dataset.
+comma-separated skills. Search matches the query text and uses skills to boost
+matching repositories. Expand a result to inspect its ranking signals. The API
+uses the bundled dataset.
 Set `REPOMATCH_DATASET` in the root `.env` file to use another JSONL dataset:
 
 ```dotenv

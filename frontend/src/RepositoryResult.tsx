@@ -71,16 +71,12 @@ export default function RepositoryResult({ repository: repo, mode }: Props) {
                   <dd className="text-right font-medium text-ink tabular-nums">
                     {repo.score.toFixed(3)}
                   </dd>
-                  <dt>Keyword relevance</dt>
+                  <dt>Keyword relevance (normalized)</dt>
                   <dd className="text-right tabular-nums">
                     {repo.bm25.toFixed(3)}
                   </dd>
                   {mode === 'personalized' && (
                     <>
-                      <dt>Text similarity</dt>
-                      <dd className="text-right tabular-nums">
-                        {repo.semantic.toFixed(3)}
-                      </dd>
                       <dt>Skill overlap</dt>
                       <dd className="text-right tabular-nums">
                         {repo.skill_match.toFixed(3)}

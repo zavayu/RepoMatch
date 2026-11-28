@@ -9,25 +9,18 @@ from repomatch.recommender import RepoMatch, load_repositories
 
 TOP = 10
 CANDIDATES = 30
-# Each variant sets three flags in order: BM25 only, use TF-IDF, use skills
-VARIANTS = {
-    "bm25": (True, False, False),
-    "bm25+tfidf": (False, True, False),
-    "bm25+skills": (False, False, True),
-    "checkpoint2": (False, True, True),
-}
+VARIANTS = {"bm25": True, "bm25+skills": False}
 
 
 def evaluate_case(matcher, case, repo_ids):
     rankings = {}
-    for name, (bm25_only, use_tfidf, use_skills) in VARIANTS.items():
+    for name, bm25_only in VARIANTS.items():
         rankings[name] = matcher.recommend(
             case["query"],
-            case["skills"] if use_skills else (),
+            case["skills"],
             top_n=TOP,
-            candidates=CANDIDATES,
+            candidates=len(matcher.repos),
             bm25_only=bm25_only,
-            use_tfidf=use_tfidf,
         )
 
     # Judge each repository once even when multiple variants retrieve it

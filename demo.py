@@ -9,7 +9,7 @@ def main():
     parser.add_argument(
         "--dataset", default="data/repositories.jsonl", help="Path to a repository JSONL file"
     )
-    parser.add_argument("--mode", choices=("checkpoint2", "bm25"), default="checkpoint2")
+    parser.add_argument("--mode", choices=("personalized", "bm25", "checkpoint2"), default="personalized")
     parser.add_argument("--top", type=int, default=5, help="Maximum number of results")
     parser.add_argument("--debug", action="store_true", help="Show individual ranking scores")
     args = parser.parse_args()
@@ -19,8 +19,8 @@ def main():
     # Build the search index once and reuse it for every query in this session
     repos = load_repositories(args.dataset)
     matcher = RepoMatch(repos)
-    print(f"Loaded {len(repos):,} repositories | Mode: {args.mode}")
     bm25_only = args.mode == "bm25"
+    print(f"Loaded {len(repos):,} repositories | Mode: {'bm25' if bm25_only else 'personalized'}")
 
     while True:
         print("\n=== RepoMatch ===")
@@ -38,16 +38,18 @@ def main():
         results = matcher.recommend(
             query, skills, top_n=args.top, candidates=max(30, args.top), bm25_only=bm25_only
         )
+        if not results:
+            print("No matching repositories. Try a broader search.")
 
         for rank, result in enumerate(results, 1):
             print(f"{rank}. {result['name']} | Score: {result['score']}")
             print(f"   {result['url']}")
-            reasons = ", ".join(result["reasons"]) or "No matching signals"
+            reasons = ", ".join(result["reasons"])
             print(f"   Why: {reasons}")
             if args.debug:
                 print(
                     f"   BM25 (normalized): {result['bm25']:.4f} | "
-                    f"TF-IDF: {result['semantic']:.4f} | Skills: {result['skill_match']:.4f}"
+                    f"Skills: {result['skill_match']:.4f}"
                 )
             print()
 

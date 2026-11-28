@@ -83,10 +83,9 @@ def search(request: SearchRequest):
         candidates=repository_count,
         bm25_only=request.mode == "keywords",
     )
-    # Do not present zero-signal padding as a match
-    results = [result for result in results if result["reasons"]]
     return {
-        "results": results,
+        # Preserve the former TF-IDF field for API clients.
+        "results": [dict(result, semantic=0.0) for result in results],
         "repository_count": len(app.state.matcher.repos),
         "query": request.query,
         "mode": request.mode,

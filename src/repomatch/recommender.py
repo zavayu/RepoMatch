@@ -5,15 +5,27 @@ import re
 from pathlib import Path
 
 from rank_bm25 import BM25Okapi
-from sklearn.feature_extraction.text import TfidfVectorizer
-from sklearn.metrics.pairwise import cosine_similarity
 
-from repomatch.skills import normalize_skill
+from repomatch.skills import SKILL_CATALOG, normalize_skill
 
 
-def words(s):
-    # Preserve punctuation used in technology names such as C++, C# and Node.js
-    return re.findall(r"[a-z0-9][a-z0-9.+#_-]*", s.lower())
+MAX_SKILL_BOOST = 0.20
+STOP_WORDS = frozenset("a an and for in is of on or the to with".split())
+PUNCTUATED_TECH_TERMS = sorted({
+    term.lower()
+    for name, aliases in SKILL_CATALOG.items()
+    for term in (name, *aliases)
+    if " " not in term and any(char in term for char in ".+#")
+})
+WORD_PATTERN = re.compile(
+    r"(?<![a-z0-9])(?:"
+    + "|".join(map(re.escape, PUNCTUATED_TECH_TERMS))
+    + r")(?![a-z0-9+#])|[a-z0-9]+"
+)
+
+
+def words(text):
+    return [word for word in WORD_PATTERN.findall(text.lower()) if word not in STOP_WORDS]
 
 
 def unwrap(x):
@@ -124,13 +136,13 @@ class RepoMatch:
             raise ValueError("At least one repository is required")
 
         self.repos = repos
-        self.bm25 = BM25Okapi([words(repo["text"]) or [""] for repo in repos])
-        self.vectorizer = TfidfVectorizer(tokenizer=words, token_pattern=None)
-        self.vectors = self.vectorizer.fit_transform([repo["text"] for repo in repos])
+        documents = [words(repo["text"]) for repo in repos]
+        self.document_terms = [set(document) for document in documents]
+        self.bm25 = BM25Okapi([document or [""] for document in documents])
 
     def recommend(
         self, query, skills=None, top_n=5, candidates=30, *,
-        bm25_only=False, use_tfidf=True,
+        bm25_only=False,
     ):
         if not query.strip():
             raise ValueError("Query cannot be empty")
@@ -145,53 +157,44 @@ class RepoMatch:
             if skill.strip()
         }
 
-        # BM25 picks the shortlist that TF-IDF and skill matching can reorder
-        scores = self.bm25.get_scores(words(query))
+        query_tokens = words(query)
+        query_terms = set(query_tokens)
+        scores = self.bm25.get_scores(query_tokens)
         candidate_ids = sorted(
-            range(len(self.repos)),
+            (i for i, terms in enumerate(self.document_terms) if not terms.isdisjoint(query_terms)),
             key=lambda i: (-scores[i], self.repos[i]["name"])
         )[:candidates]
+        if not candidate_ids:
+            return []
 
         highest = float(scores[candidate_ids[0]])
-        query_vector = None
-        if use_tfidf and not bm25_only:
-            query_vector = self.vectorizer.transform([query])
         results = []
         for i in candidate_ids:
             repo = self.repos[i]
             raw_bm25 = float(scores[i])
-            # Scale positive BM25 scores to match the range of the other signals
-            keyword = max(0.0, raw_bm25) / highest if highest > 0 else 0.0
+            positive_bm25 = max(0.0, raw_bm25)
+            keyword = positive_bm25 / highest if highest > 0 else 0.0
             matched = sorted(user_skills & repo["skills"])
             skill = len(matched) / len(user_skills) if user_skills else 0.0
+            # A negative BM25 score should never penalize a skill match further.
+            total = raw_bm25 + positive_bm25 * MAX_SKILL_BOOST * skill
 
-            tfidf = 0.0
-            if query_vector is not None:
-                tfidf = float(cosine_similarity(query_vector, self.vectors[i])[0][0])
-
-            total = raw_bm25
-            if not bm25_only:
-                total = 0.35 * keyword + 0.45 * tfidf + 0.20 * skill
-
-            reasons = []
+            reasons = ["query keyword overlap"]
             if matched:
                 reasons.append("matching skills: " + ", ".join(matched))
-            if keyword > 0:
-                reasons.append("query keyword overlap")
-            if tfidf > 0:
-                reasons.append("TF-IDF text similarity")
             results.append({
                 "name": repo["name"],
                 "url": repo["url"],
                 "language": repo["language"],
                 "description": repo["description"],
-                "score": round(total, 4),
+                "score": total,
                 "bm25": round(keyword, 4),
-                "semantic": round(tfidf, 4),
                 "skill_match": round(skill, 4),
                 "reasons": reasons
             })
 
-        if not bm25_only:
-            results.sort(key=lambda result: (-result["score"], result["name"]))
-        return results[:top_n]
+        results.sort(key=lambda result: (-result["score"], result["name"]))
+        results = results[:top_n]
+        for result in results:
+            result["score"] = round(result["score"], 4)
+        return results

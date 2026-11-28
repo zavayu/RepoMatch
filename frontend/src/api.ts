@@ -49,7 +49,6 @@ export interface Repository {
   description: string
   score: number
   bm25: number
-  semantic: number
   skill_match: number
   reasons: string[]
 }
