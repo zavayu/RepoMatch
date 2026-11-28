@@ -8,6 +8,8 @@ from rank_bm25 import BM25Okapi
 from sklearn.feature_extraction.text import TfidfVectorizer
 from sklearn.metrics.pairwise import cosine_similarity
 
+from repomatch.skills import normalize_skill
+
 
 def words(s):
     # Preserve punctuation used in technology names such as C++, C# and Node.js
@@ -69,7 +71,7 @@ def prepare(r):
                     dependencies.update(data[key])
 
     skills = {
-        s.strip().lower().replace("_", "-")
+        normalize_skill(s)
         for s in languages | set(map(str, topics)) | dependencies
     }
 
@@ -138,7 +140,7 @@ class RepoMatch:
         if bm25_only:
             skills = ()
         user_skills = {
-            skill.strip().lower().replace("_", "-")
+            normalize_skill(skill)
             for skill in (skills or ())
             if skill.strip()
         }

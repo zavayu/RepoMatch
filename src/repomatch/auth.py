@@ -12,6 +12,8 @@ from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from pydantic import BaseModel, EmailStr, Field, StringConstraints, field_validator
 from pwdlib import PasswordHash
 
+from repomatch.skills import normalize_skill
+
 load_dotenv()
 
 router = APIRouter()
@@ -37,8 +39,9 @@ class SkillsUpdate(BaseModel):
         seen = set()
         result = []
         for skill in skills:
-            if skill.casefold() not in seen:
-                seen.add(skill.casefold())
+            key = normalize_skill(skill)
+            if key not in seen:
+                seen.add(key)
                 result.append(skill)
         return result
 

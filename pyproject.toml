@@ -12,6 +12,8 @@ dependencies = [
     "rank-bm25",
     "scikit-learn",
     "fastapi>=0.115,<1",
+    "python-multipart>=0.0.22",
+    "pypdf>=7,<8",
     "uvicorn>=0.34,<1",
     "PyJWT",
     "email-validator",

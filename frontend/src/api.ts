@@ -6,6 +6,25 @@ export interface UserProfile {
   skills: string[]
 }
 
+export async function extractResumeSkills(resume: File, skills: string[]): Promise<string[]> {
+  const form = new FormData()
+  form.append('resume', resume)
+  skills.forEach((skill) => form.append('skills', skill))
+
+  const response = await fetch('/api/me/resume/skills', {
+    method: 'POST',
+    body: form,
+    signal: AbortSignal.timeout(30000),
+  })
+  const data = await response.json().catch(() => null)
+  if (!response.ok) {
+    throw new Error(response.status === 401
+      ? 'Your session expired. Log in again to import skills.'
+      : typeof data?.detail === 'string' ? data.detail : 'Could not extract skills. Please try again.')
+  }
+  return data.skills
+}
+
 export async function saveSkills(skills: string[]): Promise<string[]> {
   const response = await fetch('/api/me/skills', {
     method: 'PUT',
