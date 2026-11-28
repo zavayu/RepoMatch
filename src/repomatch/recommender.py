@@ -6,10 +6,16 @@ from pathlib import Path
 
 from rank_bm25 import BM25Okapi
 
+from repomatch.semantic import SemanticIndex, document_text
 from repomatch.skills import SKILL_CATALOG, normalize_skill
 
 
 MAX_SKILL_BOOST = 0.20
+HYBRID_CANDIDATES = 30
+RRF_OFFSET = 60
+# The guarded evaluation calibrated the cosine floor on six weak queries.
+MIN_SEMANTIC_SIMILARITY = 0.65231
+MIN_SEMANTIC_ONLY_SIMILARITY = 0.68
 STOP_WORDS = frozenset("a an and for in is of on or the to with".split())
 PUNCTUATED_TECH_TERMS = sorted({
     term.lower()
@@ -89,13 +95,16 @@ def prepare(r):
 
     # Combine searchable fields and cap how much long documents contribute
     description = unwrap(m.get("description") or r.get("description"))
+    readme_field = r.get("readme")
+    readme = unwrap(readme_field)
+    semantic_readme = "" if isinstance(readme_field, dict) and "data" not in readme_field else readme
 
     content = " ".join([
         str(name).replace("/", " "),
         description,
         " ".join(map(str, topics)),
         " ".join(sorted(languages)),
-        unwrap(r.get("readme"))[:5000],
+        readme[:5000],
         unwrap(r.get("contributing"))[:1000]
     ])
 
@@ -106,7 +115,8 @@ def prepare(r):
         "language": language,
         "description": description,
         "skills": skills,
-        "text": content
+        "text": content,
+        "semantic_text": document_text(name, description, topics, semantic_readme),
     }
 
 
@@ -130,19 +140,27 @@ def load_repositories(path):
     return repos
 
 
+def load_matcher(dataset, *, use_semantic=True):
+    dataset = Path(dataset)
+    repos = load_repositories(dataset)
+    semantic = SemanticIndex.load(dataset, repos) if use_semantic else None
+    return RepoMatch(repos, semantic=semantic)
+
+
 class RepoMatch:
-    def __init__(self, repos):
+    def __init__(self, repos, *, semantic=None):
         if not repos:
             raise ValueError("At least one repository is required")
 
         self.repos = repos
+        self.semantic = semantic
         documents = [words(repo["text"]) for repo in repos]
         self.document_terms = [set(document) for document in documents]
         self.bm25 = BM25Okapi([document or [""] for document in documents])
 
     def recommend(
         self, query, skills=None, top_n=5, candidates=30, *,
-        bm25_only=False,
+        bm25_only=False, use_semantic=True,
     ):
         if not query.strip():
             raise ValueError("Query cannot be empty")
@@ -158,28 +176,53 @@ class RepoMatch:
         }
 
         query_tokens = words(query)
+        if not query_tokens:
+            return []
         query_terms = set(query_tokens)
+        hybrid = self.semantic is not None and use_semantic and not bm25_only
+        branch_limit = min(candidates, HYBRID_CANDIDATES) if hybrid else candidates
         scores = self.bm25.get_scores(query_tokens)
-        candidate_ids = sorted(
+        keyword_ids = sorted(
             (i for i, terms in enumerate(self.document_terms) if not terms.isdisjoint(query_terms)),
             key=lambda i: (-scores[i], self.repos[i]["name"])
-        )[:candidates]
-        if not candidate_ids:
-            return []
+        )[:branch_limit]
 
-        highest = float(scores[candidate_ids[0]])
+        semantic_scores = {}
+        exact_name = None
+        ranking_scores = {i: float(scores[i]) for i in keyword_ids}
+        if hybrid:
+            # Queries without keyword candidates need stronger semantic evidence.
+            minimum_similarity = MIN_SEMANTIC_SIMILARITY if keyword_ids else MIN_SEMANTIC_ONLY_SIMILARITY
+            semantic_scores = self.semantic.nearest(
+                query, limit=branch_limit, minimum_similarity=minimum_similarity,
+            )
+            ranking_scores = {}
+            for branch in (keyword_ids, semantic_scores):
+                for rank, i in enumerate(branch, start=1):
+                    ranking_scores[i] = ranking_scores.get(i, 0.0) + 1 / (RRF_OFFSET + rank)
+            if keyword_ids:
+                first = self.repos[keyword_ids[0]]["name"]
+                if words(first.rsplit("/", 1)[-1]) == query_tokens:
+                    exact_name = first
+
+        keyword_set = set(keyword_ids)
+        highest = float(scores[keyword_ids[0]]) if keyword_ids else 0.0
         results = []
-        for i in candidate_ids:
+        for i, score in ranking_scores.items():
             repo = self.repos[i]
-            raw_bm25 = float(scores[i])
-            positive_bm25 = max(0.0, raw_bm25)
-            keyword = positive_bm25 / highest if highest > 0 else 0.0
+            keyword = max(0.0, float(scores[i])) / highest if i in keyword_set and highest > 0 else 0.0
             matched = sorted(user_skills & repo["skills"])
             skill = len(matched) / len(user_skills) if user_skills else 0.0
             # A negative BM25 score should never penalize a skill match further.
-            total = raw_bm25 + positive_bm25 * MAX_SKILL_BOOST * skill
+            total = score + max(0.0, score) * MAX_SKILL_BOOST * skill
 
-            reasons = ["query keyword overlap"]
+            reasons = []
+            if i in keyword_set:
+                reasons.append("query keyword overlap")
+            if i in semantic_scores:
+                reasons.append("semantic similarity")
+            if repo["name"] == exact_name:
+                reasons.append("exact repository name")
             if matched:
                 reasons.append("matching skills: " + ", ".join(matched))
             results.append({
@@ -189,11 +232,12 @@ class RepoMatch:
                 "description": repo["description"],
                 "score": total,
                 "bm25": round(keyword, 4),
+                "semantic": round(semantic_scores.get(i, 0.0), 4),
                 "skill_match": round(skill, 4),
                 "reasons": reasons
             })
 
-        results.sort(key=lambda result: (-result["score"], result["name"]))
+        results.sort(key=lambda result: (result["name"] != exact_name, -result["score"], result["name"]))
         results = results[:top_n]
         for result in results:
             result["score"] = round(result["score"], 4)

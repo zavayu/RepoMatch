@@ -75,6 +75,12 @@ export default function RepositoryResult({ repository: repo, mode }: Props) {
                   <dd className="text-right tabular-nums">
                     {repo.bm25.toFixed(3)}
                   </dd>
+                  {repo.semantic > 0 && (
+                    <>
+                      <dt>Semantic similarity (cosine)</dt>
+                      <dd className="text-right tabular-nums">{repo.semantic.toFixed(3)}</dd>
+                    </>
+                  )}
                   {mode === 'personalized' && (
                     <>
                       <dt>Skill overlap</dt>
@@ -84,6 +90,9 @@ export default function RepositoryResult({ repository: repo, mode }: Props) {
                     </>
                   )}
                 </dl>
+                {repo.reasons.includes('exact repository name') && (
+                  <p className="mt-2">Exact repository name match</p>
+                )}
               </div>
             </details>
           </div>

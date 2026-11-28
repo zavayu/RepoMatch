@@ -4,23 +4,25 @@ import json
 import math
 from pathlib import Path
 
-from repomatch.recommender import RepoMatch, load_repositories
+from repomatch.recommender import load_matcher
 
 
 TOP = 10
 CANDIDATES = 30
-VARIANTS = {"bm25": True, "bm25+skills": False}
 
 
 def evaluate_case(matcher, case, repo_ids):
     rankings = {}
-    for name, bm25_only in VARIANTS.items():
+    variants = ["bm25", "bm25+skills"]
+    if matcher.semantic is not None:
+        variants.extend(("hybrid", "hybrid+skills"))
+    for name in variants:
         rankings[name] = matcher.recommend(
             case["query"],
-            case["skills"],
+            case["skills"] if name.endswith("+skills") else (),
             top_n=TOP,
             candidates=len(matcher.repos),
-            bm25_only=bm25_only,
+            use_semantic=name.startswith("hybrid"),
         )
 
     # Judge each repository once even when multiple variants retrieve it
@@ -90,12 +92,11 @@ def main():
     args = parser.parse_args()
 
     cases = json.loads(args.cases.read_text(encoding="utf-8"))
-    repos = load_repositories(args.dataset)
-    repo_ids = {repo["name"]: repo["id"] for repo in repos}
-    if None in repo_ids.values() or len(set(repo_ids.values())) != len(repos):
+    matcher = load_matcher(args.dataset)
+    repo_ids = {repo["name"]: repo["id"] for repo in matcher.repos}
+    if None in repo_ids.values() or len(set(repo_ids.values())) != len(matcher.repos):
         parser.error("Dataset must have a unique GitHub repository ID for each project")
 
-    matcher = RepoMatch(repos)
     if args.action == "pool":
         for case in cases:
             _, pool = evaluate_case(matcher, case, repo_ids)
@@ -119,7 +120,7 @@ def main():
     ranked = [result["ndcg@10"] for result in results.values() if "ndcg@10" in result]
     means = {
         name: round(sum(scores[name] for scores in ranked) / len(ranked), 4)
-        for name in VARIANTS
+        for name in ranked[0]
     } if ranked else {}
     print(json.dumps({"judged_cases": len(ranked), "mean_ndcg@10": means, "cases": results}, indent=2))
 

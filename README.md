@@ -12,6 +12,21 @@ python -m pip install -e .
 
 On macOS or Linux, activate the environment with `source .venv/bin/activate`.
 
+## Build the semantic index
+
+Run this from the repository root once for the dataset you want to search:
+
+```powershell
+python -m repomatch.semantic
+```
+
+The command uses `REPOMATCH_DATASET` or the bundled sample. You can also pass
+`--dataset path/to/repos.jsonl`. It downloads the pinned CPU embedding model on
+first use and stores the model and vectors in `data/working/semantic` (override
+with `REPOMATCH_SEMANTIC_DIR`). Rebuild the vectors whenever the dataset changes.
+For deployment, copy the dataset and its matching semantic directory alongside
+the API. Search uses BM25 when the dataset has no matching semantic index.
+
 ## Run the demo
 
 ```powershell
@@ -39,9 +54,10 @@ In a second terminal at the repository root, start the search API:
 ```
 
 Open the local URL printed by Vite. Search by project interests and optional
-comma-separated skills. Search matches the query text and uses skills to boost
-matching repositories. Expand a result to inspect its ranking signals. The API
-uses the bundled dataset.
+comma-separated skills. With a semantic index, search combines up to 30 BM25
+matches and 30 cosine matches with reciprocal rank fusion, then applies the
+skill boost. Expand a result to inspect its ranking signals. The API uses the
+bundled dataset by default.
 Set `REPOMATCH_DATASET` in the root `.env` file to use another JSONL dataset:
 
 ```dotenv

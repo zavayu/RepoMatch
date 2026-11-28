@@ -12,7 +12,7 @@ from pypdf import PdfReader
 from pypdf.errors import PyPdfError
 
 from repomatch.auth import init_db, require_user, router
-from repomatch.recommender import RepoMatch, load_repositories
+from repomatch.recommender import load_matcher
 from repomatch.skills import extract_skills, normalize_skill
 
 
@@ -24,7 +24,7 @@ async def lifespan(app):
     # Build the index once, rather than once per search
     default_dataset = project_root / "data/repositories.jsonl"
     dataset = Path(os.environ.get("REPOMATCH_DATASET", default_dataset))
-    app.state.matcher = RepoMatch(load_repositories(dataset))
+    app.state.matcher = load_matcher(dataset)
     init_db()
     yield
 
@@ -84,8 +84,7 @@ def search(request: SearchRequest):
         bm25_only=request.mode == "keywords",
     )
     return {
-        # Preserve the former TF-IDF field for API clients.
-        "results": [dict(result, semantic=0.0) for result in results],
+        "results": results,
         "repository_count": len(app.state.matcher.repos),
         "query": request.query,
         "mode": request.mode,

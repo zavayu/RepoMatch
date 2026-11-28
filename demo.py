@@ -1,7 +1,7 @@
 """Run RepoMatch with user input."""
 import argparse
 
-from repomatch.recommender import RepoMatch, load_repositories
+from repomatch.recommender import load_matcher
 
 
 def main():
@@ -17,10 +17,9 @@ def main():
         parser.error("--top must be positive")
 
     # Build the search index once and reuse it for every query in this session
-    repos = load_repositories(args.dataset)
-    matcher = RepoMatch(repos)
     bm25_only = args.mode == "bm25"
-    print(f"Loaded {len(repos):,} repositories | Mode: {'bm25' if bm25_only else 'personalized'}")
+    matcher = load_matcher(args.dataset, use_semantic=not bm25_only)
+    print(f"Loaded {len(matcher.repos):,} repositories | Search: {'hybrid' if matcher.semantic else 'BM25'}")
 
     while True:
         print("\n=== RepoMatch ===")
@@ -49,7 +48,7 @@ def main():
             if args.debug:
                 print(
                     f"   BM25 (normalized): {result['bm25']:.4f} | "
-                    f"Skills: {result['skill_match']:.4f}"
+                    f"Cosine: {result['semantic']:.4f} | Skills: {result['skill_match']:.4f}"
                 )
             print()
 
