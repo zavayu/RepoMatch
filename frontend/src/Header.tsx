@@ -1,4 +1,4 @@
-import { GitFork, UserRound } from 'lucide-react'
+import { UserRound } from 'lucide-react'
 import { useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 
@@ -26,7 +26,7 @@ export default function Header({ loggedIn = false, onLogout, showAccount = true 
     <header className="border-b border-line">
       <div className="mx-auto flex h-20 max-w-5xl items-center justify-between px-5 sm:px-10">
         <Link to="/" className="flex items-center gap-2.5">
-          <GitFork size={22} strokeWidth={1.7} aria-hidden="true" />
+          <img src="/gitbranch.svg" alt="" width={26} height={26} className="shrink-0" />
           <span className="text-lg font-semibold tracking-tight">RepoMatch</span>
         </Link>
         {showAccount && (loggedIn ? (
